@@ -9,9 +9,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 已有的正式版本标签（例如 v1.1.1），将提交两家商店审核
+        description: 已有的正式版本标签（例如 v1.1.1）
         type: string
         required: true
+      store:
+        description: 送审商店
+        type: choice
+        options: [both, chrome, edge]
+        default: both
 
 permissions:
   contents: read
@@ -23,7 +28,7 @@ concurrency:
 jobs:
   publish:
     if: github.event.created || github.event_name == 'workflow_dispatch'
-    name: 发布到 ${{ matrix.browser }}
+    name: 打包 ${{ matrix.browser }} 并按选择送审
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -79,7 +84,7 @@ jobs:
               print(f"zip={path}", file=output)
 
       - name: 提交 Chrome 审核
-        if: matrix.browser == 'chrome'
+        if: matrix.browser == 'chrome' && inputs.store != 'edge'
         env:
           CHROME_ZIP: ${{ steps.package.outputs.zip }}
           CHROME_API_VERSION: v2
@@ -87,10 +92,23 @@ jobs:
           CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
           CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL: ${{ secrets.CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL }}
           CHROME_SERVICE_ACCOUNT_PRIVATE_KEY: ${{ secrets.CHROME_SERVICE_ACCOUNT_PRIVATE_KEY }}
-        run: pnpm exec wxt submit
+        shell: python
+        run: |
+          import json, os
+
+          # 兼容多行私钥、从 JSON 复制的转义文本及完整服务账号文件。
+          field = "CHROME_SERVICE_ACCOUNT_PRIVATE_KEY"
+          key = os.environ[field].strip()
+          if key.startswith("{"):
+              key = json.loads(key)["private_key"]
+          key = key.strip('"').replace("\\n", "\n").strip()
+          if not key.startswith("-----BEGIN PRIVATE KEY-----") or not key.endswith("-----END PRIVATE KEY-----"):
+              raise SystemExit("Chrome 服务账号私钥缺少完整的首尾标记，请重新配置仓库密钥")
+          os.environ[field] = key
+          os.execvp("pnpm", ["pnpm", "exec", "wxt", "submit"])
 
       - name: 提交 Edge 审核
-        if: matrix.browser == 'edge'
+        if: matrix.browser == 'edge' && inputs.store != 'chrome'
         env:
           EDGE_ZIP: ${{ steps.package.outputs.zip }}
           EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
