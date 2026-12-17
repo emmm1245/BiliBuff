@@ -75,17 +75,23 @@ test('章节完整覆盖字幕且广告引用落到真实字幕行', async () =>
   expect(mocks.bodies[0]).toMatchObject({ stream: true, response_format: { type: 'json_object' } });
 });
 
-test('总结流式发送组件组合，保留完整文本与专用配置', async () => {
+test('总结流式发送超出推荐值的组件组合，完整保存并保留专用配置', async () => {
   const cache = await subtitles(), progress = vi.fn();
   prefs.settings.videoAssistant.summary.maxTokens = 16384;
   prefs.settings.videoAssistant.chat.maxTokens = 4096;
-  mocks.output.push(summaryUI());
+  const base = summaryUI(), block = base.blocks[0]!;
+  const detail = '完整论据'.repeat(301);
+  const value = { ...base, headline: base.headline.repeat(26), context: '全局条件'.repeat(61),
+    blocks: [...base.blocks,...base.blocks,...base.blocks,{ ...block, props: { ...block.props, title: '最后区块',
+      items: Array.from({ length: 6 },(_,i) => ({ ...block.props.items[0]!, title: `论点${i+1}`, detail: `${i+1}${detail}` })) } }] };
+  mocks.output.push(value);
   const result = await service(task(cache),progress) as VideoCache;
   expect(mocks.bodies[0]).toMatchObject({ stream: true, max_tokens: 16384 });
   expect(mocks.bodies[0]).toHaveProperty('response_format');
-  expect(progress.mock.calls.some(([event]) => event.summaryUI?.headline === '视频总结')).toBe(true);
-  expect(result.summary?.value.ui).toEqual(summaryUI());
-  expect(result.summary?.value.summary).toContain('完整论据');
+  expect(progress.mock.calls.map(([event]) => event.summaryUI).filter(Boolean)).toEqual([value]);
+  expect(result.summary?.value.ui).toEqual(value);
+  expect((await subtitles()).summary?.value).toEqual(result.summary?.value);
+  expect(result.summary?.value.summary).toContain(`6${detail}`);
   expect(result.summary?.value.summary).toContain('[00:00]');
 });
 

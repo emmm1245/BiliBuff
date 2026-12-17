@@ -34,7 +34,15 @@ test('混合内容保留模型选择的组件顺序，未开放未知组件和�
   expect(spec.elements.summary!.children).toEqual(['block-0','block-1','block-2']);
   expect(spec.elements['block-0']!.type).toBe('Timeline');
   expect(summaryOutputSchema.safeParse({ ...ui(), blocks: [{ type: 'Script', props: {} }] }).success).toBe(false);
-  expect(summaryOutputSchema.safeParse({ ...ui(), blocks }).success).toBe(false);
+  expect(summaryOutputSchema.safeParse({ ...ui(), blocks: [] }).success).toBe(false);
+});
+
+test('完整结果仍须包含必填字段、非空标题和足够的因果节点', () => {
+  const chain = blocks[4]!;
+  expect(summaryOutputSchema.safeParse(ui({ ...chain, props: { ...chain.props, items: chain.props.items.slice(0,1) } } as SummaryBlock)).success).toBe(false);
+  expect(summaryOutputSchema.safeParse({ ...ui(), headline: '  ' }).success).toBe(false);
+  expect(summaryOutputSchema.safeParse({ headline: '结论', blocks: [blocks[0]] }).success).toBe(false);
+  expect(summaryOutputSchema.safeParse({ ...ui(), context: 123 }).success).toBe(false);
 });
 
 test('越界及合并时凭空添加的引用拒绝保存', () => {
@@ -61,6 +69,24 @@ test.each(blocks)('$type：追加未完成条目保留原内容，完整后追�
   const after = summaryPreview(ui(completed as SummaryBlock),0,1);
   expect(after.blocks[0]?.props.items).toEqual([...block.props.items,appended]);
   expect(summarySpec(during).elements.summary!.children).toEqual(summarySpec(after).elements.summary!.children);
+});
+
+test.each(blocks)('$type的完整预览与最终渲染保留超出推荐值的条目和长文本', block => {
+  const longTitle = '长标题'.repeat(34);
+  const longDetail = '详细依据'.repeat(301);
+  const items = Array.from({ length: 6 },(_,i) => ({
+    ...block.props.items[0]!, title: `${i+1}${longTitle}`, detail: `${i+1}${longDetail}`,
+  }));
+  const expanded = { ...block, props: { ...block.props, items } } as SummaryBlock;
+  const value = validateSummary({ headline: longTitle, context: '适用条件'.repeat(61),
+    blocks: [...blocks,expanded] },0,1);
+  const preview = summaryPreview(value,0,1);
+  expect(preview).toEqual(value);
+  for (const [rendered,streaming] of [[preview,true],[value,false]] as const) {
+    const html = renderToStaticMarkup(createElement(VideoSummary,{ value: rendered, rows, seek: vi.fn(), streaming }));
+    expect(html).toContain(items[5]!.title);
+    expect(html).toContain(items[5]!.detail);
+  }
 });
 
 test('尚未完整的前置区块不被跳过，后续区块不会占用其渲染位置', () => {

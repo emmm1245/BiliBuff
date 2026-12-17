@@ -11,6 +11,39 @@ interface CardState extends CardData {
   mask: HTMLElement | null; inertChildren: Map<HTMLElement, boolean>;
 }
 
+function bindLauncher(button: HTMLButtonElement, openSettings: () => void) {
+  let drag: { id: number; x: number; y: number; rect: DOMRect } | undefined;
+  let moved = false;
+  button.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || drag) return;
+    moved = false;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, rect: button.getBoundingClientRect() };
+    button.setPointerCapture(event.pointerId);
+  });
+  button.addEventListener('pointermove', event => {
+    if (!drag || drag.id !== event.pointerId) return;
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (!moved && Math.hypot(dx, dy) < 5) return;
+    moved = true;
+    // 按可移动范围定位，再抵消按钮自身尺寸，窗口缩放后仍留在视口内。
+    const { rect } = drag;
+    const { clientWidth, clientHeight } = document.documentElement;
+    const x = Math.max(0, Math.min(100, (rect.left + dx) * 100 / Math.max(1, clientWidth - rect.width)));
+    const y = Math.max(0, Math.min(100, (rect.top + dy) * 100 / Math.max(1, clientHeight - rect.height)));
+    button.style.inset = `${y}% auto auto ${x}%`;
+    button.style.transform = `translate(${-x}%, ${-y}%)`;
+  });
+  function endDrag(event: PointerEvent) {
+    if (drag?.id === event.pointerId) drag = undefined;
+  }
+  button.addEventListener('pointerup', endDrag);
+  button.addEventListener('pointercancel', endDrag);
+  button.addEventListener('lostpointercapture', endDrag);
+  button.addEventListener('click', event => {
+    if (!moved || event.detail === 0) openSettings();
+  });
+}
+
 export function startCards(initialSettings: ContentSettings, signal: AbortSignal, services: {
   openSettings: () => void; showError: (error: unknown) => void; requestTags: (bvid: string) => Promise<string[]>;
   recordEvent: (kind: EventKind, video: Pick<VideoEvent,'bvid' | 'title'>, tags?: string[] | null, reason?: string) => void;
@@ -71,15 +104,17 @@ export function startCards(initialSettings: ContentSettings, signal: AbortSignal
     .bf-show-reasons .bf-peek, .bf-show-reasons .bf-retry { position: static; inset: auto; padding: 3px 6px; }
     .bf-related .bf-show-reasons .bf-details { flex: 1; justify-content: center; }
     #bf-launcher { position: fixed; right: 16px; bottom: 100px; z-index: 99999; border: 1px solid #fb7299;
-      border-radius: 20px; padding: 9px 14px; background: #20282c; color: #fff; cursor: pointer; font: 14px sans-serif;
+      border-radius: 20px; padding: 9px 14px; background: #20282c; color: #fff; cursor: grab; font: 14px sans-serif;
+      width: max-content; user-select: none; touch-action: none;
       box-shadow: inset 0 0 6px rgb(251 114 153 / 25%), 0 0 6px rgb(251 114 153 / 65%), 0 0 18px rgb(251 114 153 / 40%); }
+    #bf-launcher:active { cursor: grabbing; }
   `;
   document.head.append(style);
   const launcher = document.createElement('button');
   launcher.id = 'bf-launcher';
   launcher.textContent = settings.strict ? 'BiliBuff · 严格' : 'BiliBuff 设置';
   document.body.append(launcher);
-  launcher.addEventListener('click', openSettings);
+  bindLauncher(launcher, openSettings);
   async function applySettings() {
     const epoch = ++refreshEpoch;
     const latest = await send({ type: 'rules' });

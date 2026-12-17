@@ -1,4 +1,4 @@
-// 随播放采集并合并评论更新，保留暂停进度，协调部分速读与精简文本导出。
+// 协调自动与手动评论采集、暂停续采、部分速读与精简文本导出。
 import { browser } from 'wxt/browser';
 import { send } from './client';
 import { playbackBvid } from './core';
@@ -14,14 +14,14 @@ import type { Theme } from './theme';
 export function startCommentReading(initial: ContentSettings, signal: AbortSignal) {
   let settings = initial, bvid = '', source: VideoCommentsSource | null = null, generation = 0, watched = 0;
   let started = false, autoAttempted = false, job: AbortController | null = null, requestId = '';
-  let playbackActive = false, collectionReady = false;
+  let playbackActive = false, collectionReady = false, automaticCollection = false;
   let collection: AbortController | null = null, resumeCollection: (() => void) | null = null, collectionStatus = '';
   let navigation: AbortController | null = null;
   let navigationTask: Promise<void> = Promise.resolve();
   const comments = new Map<string, CommentRecord>();
   const lengths = new Map<string, { text: string; length: number }>();
   let selectionDirty = false, lastSelection = -Infinity;
-  const state: CommentCardState = { status: '播放后开始采集评论。', error: '', collecting: false, paused: false, analyzing: false, preview: '', complete: false, loadingCache: false, total: 0, expected: 0, selected: 0, result: null, useVideoSummary: settings.quickRead.useVideoSummary };
+  const state: CommentCardState = { status: '', error: '', collecting: false, paused: false, analyzing: false, preview: '', complete: false, loadingCache: false, total: 0, expected: 0, selected: 0, result: null, useVideoSummary: settings.quickRead.useVideoSummary };
   const view = createCommentCard({ collect: () => { void collect(); }, pause: pauseCollection, analyze: () => { void analyze(); }, cancel,
     copy: all => exportText(all,false), download: all => exportText(all,true), settings: () => { void send({ type: 'open-settings' }); }, jump: id => { void navigate(id); }, context: enabled => { void setContext(enabled); } });
   async function setContext(enabled: boolean) {
@@ -75,12 +75,15 @@ export function startCommentReading(initial: ContentSettings, signal: AbortSigna
     }).finally(() => {
       if (epoch !== generation || signal.aborted) return;
       state.loadingCache = false;
-      if (!started && !state.result) state.status = '播放后开始采集评论。';
+      if (!started) state.status = idleStatus();
       update(); maybeCollect();
     });
   }
+  function idleStatus() {
+    return settings.quickRead.autoCollect ? '播放后自动采集评论，也可提前手动采集。' : '自动采集已关闭，点击“手动采集”获取评论。';
+  }
   function maybeCollect() {
-    if (!state.loadingCache && playbackActive && !started && !signal.aborted) void collect();
+    if (settings.quickRead.autoCollect && !state.loadingCache && playbackActive && !started && !signal.aborted) void collect(true);
   }
   async function navigate(id: string) {
     navigation?.abort();
@@ -101,15 +104,16 @@ export function startCommentReading(initial: ContentSettings, signal: AbortSigna
       if (navigation === controller) { navigation = null; update(); }
     }
   }
-  async function collect() {
+  async function collect(automatic = false) {
     if (!bvid || job || signal.aborted) return;
     if (collection) {
       if (state.paused) {
+        automaticCollection = false;
         state.paused = false; state.collecting = true; state.status = collectionStatus; resumeCollection?.(); update();
       }
       return;
     }
-    const id = bvid, epoch = generation, controller = new AbortController(); collection = controller; started = true;
+    const id = bvid, epoch = generation, controller = new AbortController(); collection = controller; started = true; automaticCollection = automatic;
     const active = () => { controller.signal.throwIfAborted(); if (epoch !== generation || signal.aborted) throw new DOMException('已取消','AbortError'); };
     // 等待时保留主评论游标、当前楼层、页码与去重集合；暂停不重建采集任务。
     const ready = async () => {
@@ -241,9 +245,15 @@ export function startCommentReading(initial: ContentSettings, signal: AbortSigna
   return {
     watch(id: string, seconds: number, playing: boolean) { if (id !== bvid) activate(id); watched = seconds; playbackActive = playing; maybeCollect(); maybeAuto(); },
     configure(next: ContentSettings) {
+      const collectChanged = settings.quickRead.autoCollect !== next.quickRead.autoCollect;
       const changed = quickReadKey(settings.quickRead) !== quickReadKey(next.quickRead); settings = next;
       state.useVideoSummary = next.quickRead.useVideoSummary;
       if (changed) { if (state.analyzing) cancel(); state.result = null; }
+      if (collectChanged) {
+        if (!next.quickRead.autoCollect && automaticCollection) pauseCollection();
+        if (!started && !state.loadingCache) state.status = idleStatus();
+        maybeCollect();
+      }
       update(true,true); maybeAuto();
     },
   };

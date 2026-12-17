@@ -140,6 +140,44 @@ test('缓存未命中后才按播放状态采集，等待期间暂停视频不�
   expect(state()).toMatchObject({ complete: true, total: 1 });
 });
 
+test('关闭自动采集后播放、达到速读时间和切换视频都不会获取评论，手动采集仍可触发已开启的速读', async () => {
+  const settings = migrateSettings();
+  settings.quickRead = { ...settings.quickRead, autoCollect: false, auto: true };
+  const reader = startCommentReading(settings,controller.signal);
+  reader.watch('BVtest',0,true); await vi.advanceTimersByTimeAsync(0);
+  reader.watch('BVtest',300,true); await vi.advanceTimersByTimeAsync(0);
+  expect(requests('comments-cache')).toHaveLength(1);
+  expect(requests('comments-source')).toHaveLength(0);
+  expect(requests('comments-page')).toHaveLength(0);
+  expect(requests('comments-analyze')).toHaveLength(0);
+  mocks.card.mock.calls[0]![0].collect(); await vi.advanceTimersByTimeAsync(0);
+  expect(state()).toMatchObject({ total: 1, complete: true });
+  expect(requests('comments-analyze')).toHaveLength(1);
+  reader.watch('BVnext',300,true); await vi.advanceTimersByTimeAsync(0);
+  expect(requests('comments-source')).toHaveLength(1);
+  expect(requests('comments-page')).toHaveLength(1);
+});
+
+test('播放中开启自动采集会启动，关闭后保留在途页，手动继续才翻页', async () => {
+  const settings = migrateSettings(), original = mocks.send.getMockImplementation()!;
+  const manual = { ...settings, quickRead: { ...settings.quickRead, autoCollect: false } };
+  let finish!: (value: unknown) => void;
+  mocks.send.mockImplementation(message => message.type !== 'comments-page' ? original(message)
+    : message.offset ? Promise.resolve({ comments: [{ ...root, id: '2' }], expected: 2, end: true })
+    : new Promise(resolve => { finish = resolve; }));
+  const reader = startCommentReading(manual,controller.signal);
+  reader.watch('BVtest',0,true); await vi.advanceTimersByTimeAsync(0);
+  reader.configure(settings); await vi.advanceTimersByTimeAsync(0);
+  reader.configure(manual);
+  finish({ comments: [root], expected: 2, end: false, offset: 'next' });
+  reader.watch('BVtest',1,true); await vi.advanceTimersByTimeAsync(0);
+  expect(state()).toMatchObject({ paused: true, total: 1 });
+  expect(requests('comments-page')).toHaveLength(1);
+  mocks.card.mock.calls[0]![0].collect(); await vi.advanceTimersByTimeAsync(0);
+  expect(requests('comments-page').map(([message]) => message.offset)).toEqual(['','next']);
+  expect(state()).toMatchObject({ complete: true, total: 2 });
+});
+
 test('无模型配置也在首次实际播放时采集，只采集一次并可复制AI友好文本', async () => {
   const reader = startCommentReading(migrateSettings(),controller.signal);
   expect(requests('comments-page')).toHaveLength(0);

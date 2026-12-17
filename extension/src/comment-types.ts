@@ -1,6 +1,6 @@
 // 定义评论采集、速读设置、模型结果及网页与后台之间的受限消息。
 import type { QuickReadPreview } from './analysis/schemas';
-export interface QuickReadOptions { auto: boolean; autoMinutes: number; useVideoSummary: boolean; limit: number; valuableCount: number; providerId: string; model: string }
+export interface QuickReadOptions { autoCollect: boolean; auto: boolean; autoMinutes: number; useVideoSummary: boolean; limit: number; valuableCount: number; providerId: string; model: string }
 export interface VideoCommentsSource { bvid: string; oid: string; title: string }
 export interface CommentRecord { id: string; root: string; parent: string; author: string; text: string; likes: number; time: number; replies: number }
 export interface CommentPage { comments: CommentRecord[]; expected: number; end: boolean; offset: string; pageSize: number; selected: boolean }

@@ -11,6 +11,10 @@ export function QuickReadSettings({ draft, setDraft, onServices }: {
   draft: Settings; setDraft: Dispatch<SetStateAction<Settings | null>>; onServices: () => void;
 }) {
   return <>
+    <Card className={styles.card}><h2>评论采集</h2>
+      <label className={styles.switch}><input type="checkbox" checked={draft.quickRead.autoCollect} onChange={event => setDraft({ ...draft, quickRead: { ...draft.quickRead, autoCollect: event.target.checked } })} />播放视频时自动采集评论</label>
+      <p className={styles.notice}>关闭后，可在视频页的“评论区速读”浮窗中点击“手动采集”。频繁使用速读功能可能导致评论区限流，一段时间后自动恢复。</p>
+    </Card>
     <Card className={styles.card}><h2>自动速读</h2>
       <label className={styles.switch}><input type="checkbox" checked={draft.quickRead.auto} onChange={event => setDraft({ ...draft, quickRead: { ...draft.quickRead, auto: event.target.checked } })} />按实际观看时长自动速读</label>
       <div className={styles.formGrid}><label>自动速读时间（分钟）<Input type="number" min="1" step="1" value={draft.quickRead.autoMinutes} onChange={event => setDraft({ ...draft, quickRead: { ...draft.quickRead, autoMinutes: Number(event.target.value) } })} /></label></div>

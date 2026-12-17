@@ -66,14 +66,45 @@ function setup(options: { specialName?: string; blockSpecialCards?: boolean; str
   settings.review.enabled = options.review ?? false;
   settings.positive = { text: [], tags: ['学习'], textTags: false };
   if (options.blockSpecialCards !== undefined) { settings.strict = false; settings.blockSpecialCards = options.blockSpecialCards; }
+  const openSettings = vi.fn();
   stop = startCards(settings, new AbortController().signal, {
-    requestTags, recordEvent, showError: vi.fn(), openSettings: vi.fn(), configure: vi.fn(),
+    requestTags, recordEvent, showError: vi.fn(), openSettings, configure: vi.fn(),
   });
   const intersect = (observer: number, isIntersecting: boolean) => observers[observer]!([{ target: card, isIntersecting }]);
-  return { recordEvent, requestTags, card, created, settings, badge, link, intersect,
+  return { recordEvent, requestTags, openSettings, card, created, settings, badge, link, intersect,
     changed: () => changed([{ target: card, type: 'characterData' }]),
     resolveTags: (tags: string[]) => resolveTags(tags), rejectTags: () => rejectTags(new Error('标签失败')) };
 }
+
+test('设置按钮轻微移动仍可点击，拖动限制在视口内且松手不打开设置', () => {
+  const { created, openSettings } = setup();
+  Object.assign(document.documentElement, { clientWidth: 900, clientHeight: 640 });
+  const button = Object.assign(created.find(element => element.id === 'bf-launcher')!, {
+    style: {}, setPointerCapture: vi.fn(),
+    getBoundingClientRect: () => ({ left: 780, top: 500, width: 100, height: 40 }),
+  });
+  function pointer(type: string, clientX: number, clientY: number) {
+    button.dispatchEvent(Object.assign(new Event(type), { pointerId: 1, button: 0, clientX, clientY }));
+  }
+  const click = (detail: number) => button.dispatchEvent(Object.assign(new Event('click'), { detail }));
+  pointer('pointerdown', 810, 510);
+  pointer('pointermove', 812, 511);
+  pointer('pointerup', 812, 511);
+  click(1);
+  expect(openSettings).toHaveBeenCalledTimes(1);
+  expect(button.style).toEqual({});
+
+  pointer('pointerdown', 810, 510);
+  pointer('pointermove', 430, 310);
+  expect(button.style).toMatchObject({ inset: '50% auto auto 50%', transform: 'translate(-50%, -50%)' });
+  pointer('pointermove', 0, 640);
+  expect(button.style).toMatchObject({ inset: '100% auto auto 0%', transform: 'translate(0%, -100%)' });
+  pointer('pointerup', 0, 640);
+  click(1);
+  expect(openSettings).toHaveBeenCalledTimes(1);
+  click(0);
+  expect(openSettings).toHaveBeenCalledTimes(2);
+});
 
 for (const specialName of ['直播', '番剧', '国创', '综艺', '课堂', '电影', '电视剧']) {
   test(`${specialName}卡片遮罩显示名称，不依赖原因开关，不查询标签或累计视频统计`, () => {

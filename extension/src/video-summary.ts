@@ -5,20 +5,20 @@ import { z } from 'zod';
 import { clock } from './video-data';
 import type { SubtitleRow } from './video-types';
 
-const title = z.string().trim().min(1).max(100);
+const title = z.string().trim().min(1);
 const reference = z.number().int().nonnegative();
-const item = z.object({ title, text: z.string().max(240), detail: z.string().max(1200), ref: reference });
-const group = z.object({ title, condition: z.string().max(240), items: z.array(item).min(1).max(5) });
+const item = z.object({ title, text: z.string(), detail: z.string(), ref: reference });
+const group = z.object({ title, condition: z.string(), items: z.array(item).min(1) });
 export const summaryComponents = {
   KeyPoints: { props: group, description: '核心要点：独立的重要信息，无明确关系时优先使用，不重复顶部结论。' },
-  Steps: { props: group, description: '步骤：有依据的先后操作，最多5步，不补写字幕未讲的操作。' },
-  Comparison: { props: z.object({ title, condition: z.string().max(240),
-    left: title, right: title, leftFit: z.string().max(120), rightFit: z.string().max(120),
-    items: z.array(z.object({ title, left: z.string().max(160), right: z.string().max(160), detail: z.string().max(1200), ref: reference })).min(1).max(3) }),
-    description: '对比：明确比较的两个对象、适用条件与最多3个差异维度，不编写未知值和评分。' },
-  CausalChain: { props: group.extend({ items: z.array(item.extend({ relation: z.string().max(60) })).min(2).max(4) }),
+  Steps: { props: group, description: '步骤：有依据的先后操作，不补写字幕未讲的操作。' },
+  Comparison: { props: z.object({ title, condition: z.string(),
+    left: title, right: title, leftFit: z.string(), rightFit: z.string(),
+    items: z.array(z.object({ title, left: z.string(), right: z.string(), detail: z.string(), ref: reference })).min(1) }),
+    description: '对比：明确比较的两个对象、适用条件与差异维度，不编写未知值和评分。' },
+  CausalChain: { props: group.extend({ items: z.array(item.extend({ relation: z.string() })).min(2) }),
     description: '因果链：有明确依据的原因、过程或影响。relation说明与下一节点关系，末项为空；区分因果、相关和推测。' },
-  Argument: { props: group.extend({ speaker: title, claim: title, items: z.array(item).min(1).max(3) }),
+  Argument: { props: group.extend({ speaker: title, claim: title }),
     description: '观点依据：说清speaker表达者、claim主张、论据与成立条件，预测不得转为事实。' },
   Timeline: { props: group, description: '时间线：事件或路线的阶段变化，条目标题写事件时间或阶段，ref仅为播放定位行号。' },
 };
@@ -31,18 +31,21 @@ export const summaryBlockSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('Argument'), props: summaryComponents.Argument.props }),
   z.object({ type: z.literal('Timeline'), props: summaryComponents.Timeline.props }),
 ]);
-export const summaryOutputSchema = z.object({ headline: z.string().trim().min(1).max(100), context: z.string().max(240),
-  blocks: z.array(summaryBlockSchema).min(1).max(3) });
+export const summaryOutputSchema = z.object({ headline: title, context: z.string(),
+  blocks: z.array(summaryBlockSchema).min(1) });
 export type SummaryBlock = z.infer<typeof summaryBlockSchema>;
 export type SummaryUI = z.infer<typeof summaryOutputSchema>;
 export interface SummaryPreview { headline: string; context: string; blocks: SummaryBlock[] }
 export interface VideoSummary { summary: string; points: string[]; ui?: SummaryUI }
 
-export const summaryInstruction = `完整阅读输入，生成适合350像素窄栏快速扫读的视频总结，只输出符合结构的JSON对象。
-headline先生成，一句话结论尽量不超过40个汉字。context简述必要的全局适用条件，无内容则为空字符串。
-blocks由你从以下目录自由选择、组合和排序，通常1–3个区块，简单内容允许只用核心要点；禁止凑组件、重复表达。
+export const summaryInstruction = `完整阅读输入，生成便于窄栏扫读的视频总结，只输出符合结构的JSON对象。
+headline先生成，用一句话概括结论。context简述必要的全局适用条件，无内容则为空字符串。
+blocks由你从以下目录自由选择、组合和排序，简单内容可以只用核心要点。
 ${Object.entries(summaryComponents).map(([name, component]) => `${name}：${component.description}`).join('\n')}
-每区块重要限制写condition直接展示，无则为空。条目全部直接展示，按内容精简，条目title尽量16字内，text尽量40字内，长论据与例子写detail，无内容则为空。
+每区块重要限制写condition直接展示，无则为空。各条目都直接展示，长论据与例子写detail，无内容则为空。
+一般情况下优选1–3个区块。核心要点、步骤、时间线每组建议5条以内，对比维度和观点论据各建议3条以内，因果链建议4个节点以内。
+结论力求40个汉字以内，条目标题力求16字以内，条目正文力求40字以内。按字符计，结论、各级标题、对比对象名、观点表达者和主张通常在100字以内；全局与区块条件和条目正文通常在240字以内；详情通常在1200字以内；对比对象的适用说明通常在120字以内，各维度的单侧内容通常在160字以内；因果关系说明通常在60字以内。
+以上数量和长度都是一般情况下的推荐值，不是强制限制。根据内容复杂程度自主增加区块、条目和文本长度，优先保证重要信息完整、语义连贯和阅读效率。不要为了贴合推荐值而遗漏重点、强行合并无关内容或割裂连贯内容，也不要凑数、扩写无关细节或重复表达。
 ref必须来自输入中真实存在的字幕行号，每条选择最相关的一行，不输出时间、不编造数字或事实。不让用户做额外选择。
 合并分段时必须保留各段重要信息、限定条件和原字幕行号，只能沿用输入parts中已有的ref，不根据不完整资料补全事实。`;
 
@@ -61,10 +64,10 @@ const previewBlockHeader = z.object({ type: z.enum(['KeyPoints','Steps','Compari
   props: z.object({ items: z.array(z.unknown()) }).loose() });
 // 逐条接纳完整前缀，尾部新条目未完成时不撤掉已展示区块；预览仍不写入缓存。
 export function summaryPreview(value: unknown, first: number, last: number, allowed?: ReadonlySet<number>): SummaryPreview {
-  const envelope = z.object({ headline: z.string().max(100).optional(), context: z.string().max(240).optional(), blocks: z.array(z.unknown()).optional() }).safeParse(value);
+  const envelope = z.object({ headline: z.string().trim().optional(), context: z.string().optional(), blocks: z.array(z.unknown()).optional() }).safeParse(value);
   if (!envelope.success) return { headline: '', context: '', blocks: [] };
   const blocks: SummaryBlock[] = [];
-  for (const block of (envelope.data.blocks ?? []).slice(0,3)) {
+  for (const block of envelope.data.blocks ?? []) {
     const header = previewBlockHeader.safeParse(block);
     if (!header.success) break;
     const itemSchema = summaryComponents[header.data.type].props.shape.items.element;

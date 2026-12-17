@@ -19,7 +19,7 @@ export function migrateSettings(old: { topics?: string; blocked?: string; tags?:
     providers: [{ ...DEEPSEEK }],
     browse: { enabled: false, providerId: 'deepseek', model: 'deepseek-v4-pro', thinking: true, effort: 'high', maxTokens: 8192,scopeNote: '' },
     review: { enabled: false, mode: 'general', workspaceId: '' },
-    quickRead: { auto: false, autoMinutes: 3, useVideoSummary: false, limit: 1000, valuableCount: 5, providerId: 'deepseek', model: 'deepseek-flash' }, videoAssistant: defaultVideoOptions(), planMaxLength: 100,
+    quickRead: { autoCollect: true, auto: false, autoMinutes: 3, useVideoSummary: false, limit: 1000, valuableCount: 5, providerId: 'deepseek', model: 'deepseek-flash' }, videoAssistant: defaultVideoOptions(), planMaxLength: 100,
   };
 }
 export function currentSettings(saved: Partial<Settings> = {}): Settings {
@@ -151,14 +151,14 @@ export function validateSettings(value: unknown): Settings {
   settings.videoAssistant = { chapterRanges: ranges.data, chapterDensity: video.chapterDensity as Settings['videoAssistant']['chapterDensity'], autoSummary: video.autoSummary as boolean, autoChapters: video.autoChapters as boolean, autoSkipAds: video.autoSkipAds as boolean,
     summary: selections.summary!, chapters: selections.chapters!, chat: selections.chat! };
   const quick = object(settings.quickRead);
-  if (typeof quick.auto !== 'boolean' || typeof quick.useVideoSummary !== 'boolean' || !Number.isInteger(quick.autoMinutes) || Number(quick.autoMinutes) < 1 ||
+  if (typeof quick.autoCollect !== 'boolean' || typeof quick.auto !== 'boolean' || typeof quick.useVideoSummary !== 'boolean' || !Number.isInteger(quick.autoMinutes) || Number(quick.autoMinutes) < 1 ||
       !Number.isInteger(quick.limit) || Number(quick.limit) < 1 || Number(quick.limit) > 10000 ||
       !Number.isInteger(quick.valuableCount) || Number(quick.valuableCount) < 1 || Number(quick.valuableCount) > 50 ||
       typeof quick.providerId !== 'string' || !settings.providers.some(provider => provider.id === quick.providerId) ||
       typeof quick.model !== 'string' || /\s/.test(quick.model) || (quick.providerId === 'deepseek' && !DEEPSEEK_MODELS.includes(quick.model))) {
     throw new Error('请检查评论速读设置：自动速读时间为正整数分钟，分析上限为1–10000条，推荐数量为1–50条，并选择有效服务与模型。');
   }
-  settings.quickRead = { auto: quick.auto, autoMinutes: Number(quick.autoMinutes), useVideoSummary: quick.useVideoSummary, limit: Number(quick.limit), valuableCount: Number(quick.valuableCount), providerId: quick.providerId, model: quick.model };
+  settings.quickRead = { autoCollect: quick.autoCollect, auto: quick.auto, autoMinutes: Number(quick.autoMinutes), useVideoSummary: quick.useVideoSummary, limit: Number(quick.limit), valuableCount: Number(quick.valuableCount), providerId: quick.providerId, model: quick.model };
   if (!settings.providers.some(provider => provider.id === (settings.ai.providerId ?? 'deepseek'))) throw new Error('请重新选择手动分析使用的 AI 服务。');
   const review = object(settings.review);
   if (typeof review.enabled !== 'boolean' || !['general', 'decision'].includes(String(review.mode)) ||

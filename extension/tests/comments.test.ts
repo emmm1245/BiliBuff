@@ -33,11 +33,13 @@ test('共用签名符合已知WBI样例，按字符升序并保持参数不可�
 test('旧配置补齐速读默认值、备份保留新配置并拒绝无效参数', () => {
   const { quickRead, ...old } = migrateSettings();
   expect(currentSettings(old).quickRead).toEqual(quickRead);
-  expect(quickRead).toMatchObject({ auto: false, autoMinutes: 3, useVideoSummary: false, limit: 1000, valuableCount: 5 });
+  expect(quickRead).toMatchObject({ autoCollect: true, auto: false, autoMinutes: 3, useVideoSummary: false, limit: 1000, valuableCount: 5 });
   const legacy = { auto: true, limit: 1000, valuableCount: 5, providerId: 'deepseek', model: 'deepseek-flash' };
   expect(validateSettings({ ...old, quickRead: legacy }).quickRead).toEqual({ ...quickRead, auto: true });
-  const settings = validateSettings({ ...old, quickRead: { ...quickRead, limit: 50, valuableCount: 10 } });
-  expect(validateBackup({ format: 'bilibili-focus-backup', version: 1, settings, plan: '', events: [], result: null }).settings.quickRead.limit).toBe(50);
+  const settings = validateSettings({ ...old, quickRead: { ...quickRead, autoCollect: false, limit: 50, valuableCount: 10 } });
+  expect(validateBackup({ format: 'bilibili-focus-backup', version: 1, settings, plan: '', events: [], result: null }).settings.quickRead).toMatchObject({ autoCollect: false, limit: 50 });
+  expect(() => validateSettings({ ...old, quickRead: { ...quickRead, autoCollect: 'false' } })).toThrow('速读');
+  expect(quickReadKey(quickRead)).toBe(quickReadKey({ ...quickRead, autoCollect: false }));
   for (const value of [0,1.5,10001,'1000']) expect(() => validateSettings({ ...old, quickRead: { ...quickRead, limit: value } })).toThrow('速读');
   expect(quickReadKey(quickRead)).toBe(quickReadKey({ ...quickRead, auto: true }));
   expect(quickReadKey(quickRead)).not.toBe(quickReadKey({ ...quickRead, limit: 10 }));

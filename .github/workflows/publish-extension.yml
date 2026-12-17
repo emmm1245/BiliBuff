@@ -1,0 +1,86 @@
+# 推送新版本标签时，分别打包、核对版本并提交 Chrome 和 Edge 商店审核。
+name: 发布 BiliBuff 扩展
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-extension
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event.created
+    name: 发布到 ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chrome
+            script: zip
+          - browser: edge
+            script: zip:edge
+    defaults:
+      run:
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+        with:
+          version: 10.33.2
+          package_json_file: extension/package.json
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run ${{ matrix.script }}
+
+      - name: 核对标签、项目版本和扩展包版本
+        id: package
+        shell: python
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          import json, os, zipfile
+          from pathlib import Path
+
+          package = json.loads(Path("package.json").read_text())
+          version = package["version"]
+          if os.environ["GITHUB_REF_NAME"] != f"v{version}":
+              raise SystemExit(f"标签与项目版本不符，预期为 v{version}")
+          path = f".output/{package['name']}-{version}-{os.environ['BROWSER']}.zip"
+          with zipfile.ZipFile(path) as archive:
+              if json.loads(archive.read("manifest.json"))["version"] != version:
+                  raise SystemExit(f"{path} 中的扩展版本与项目版本不符")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"zip={path}", file=output)
+
+      - name: 提交 Chrome 审核
+        if: matrix.browser == 'chrome'
+        env:
+          CHROME_ZIP: ${{ steps.package.outputs.zip }}
+          CHROME_API_VERSION: v2
+          CHROME_EXTENSION_ID: lapdedhlnlgldnfbedabdpfabhimkdok
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+          CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL: ${{ secrets.CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL }}
+          CHROME_SERVICE_ACCOUNT_PRIVATE_KEY: ${{ secrets.CHROME_SERVICE_ACCOUNT_PRIVATE_KEY }}
+        run: pnpm exec wxt submit
+
+      - name: 提交 Edge 审核
+        if: matrix.browser == 'edge'
+        env:
+          EDGE_ZIP: ${{ steps.package.outputs.zip }}
+          EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
+          EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+        run: pnpm exec wxt submit

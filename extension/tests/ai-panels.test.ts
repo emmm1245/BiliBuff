@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test, vi } from 'vitest';
 import { VideoAssistantSettings } from '../src/ui/VideoAssistantSettings';
+import { QuickReadSettings } from '../src/ui/QuickReadSettings';
 import { migrateSettings } from '../src/core';
 import { AnalysisStreamingPreview } from '../src/ui/AnalysisInteraction';
 import { VideoPanel, type VideoPanelActions, type VideoPanelState } from '../src/video-panel';
@@ -29,6 +30,21 @@ test('实际视频面板保留五分页与键盘焦点入口，没有字幕也�
   expect(html).toContain('官方章节'); expect(html).toContain('aria-controls="bb-video-pane-subtitles"');
   expect(html).toMatch(/class="toolbar" hidden=""/);
   expect(videoActions.analyze).not.toHaveBeenCalled();
+});
+test('评论采集开关独立于自动速读，设置页提示限流和恢复，空面板可手动采集', () => {
+  const draft = migrateSettings();
+  const settings = () => renderToStaticMarkup(createElement(QuickReadSettings,{ draft, setDraft: vi.fn(), onServices: vi.fn() }));
+  expect(settings().match(/<input[^>]*type="checkbox"[^>]*checked=""/g)).toHaveLength(1);
+  draft.quickRead.autoCollect = false;
+  const html = settings();
+  expect(html).not.toMatch(/<input[^>]*type="checkbox"[^>]*checked=""/);
+  expect(html).toMatch(/限流|访问受限/);
+  expect(html).toContain('恢复');
+  const state: CommentCardState = { status: '', error: '', collecting: false, paused: false, analyzing: false, preview: '', complete: false, loadingCache: false, useVideoSummary: false,
+    total: 0, expected: 0, selected: 0, result: null };
+  const card = renderToStaticMarkup(createElement(CommentCard,{ state, actions: commentActions, position: () => ({} as DOMRect), place: vi.fn(), mount: vi.fn() }));
+  const collect = card.match(/<button\b[^>]*class="[^"]*\bcollect\b[^"]*"[^>]*>/)?.[0];
+  expect(collect).toBeDefined(); expect(collect).not.toMatch(/\b(?:disabled|hidden)=""/);
 });
 test('评论面板保留部分覆盖说明和真实来源，评论原文不会成为HTML', () => {
   const state: CommentCardState = { status: '', error: '', collecting: false, paused: true, analyzing: false, preview: '', complete: false, loadingCache: false, useVideoSummary: true,
