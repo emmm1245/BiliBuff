@@ -1,10 +1,17 @@
-# 推送新版本标签时，分别打包、核对版本并提交 Chrome 和 Edge 商店审核。
+# 推送新版本标签或手动指定已有标签时，分别打包并提交 Chrome 和 Edge 审核。
 name: 发布 BiliBuff 扩展
 
 on:
   push:
     tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v*.*.*'
+      - '!v*-*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 已有的正式版本标签（例如 v1.1.1），将提交两家商店审核
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -15,10 +22,12 @@ concurrency:
 
 jobs:
   publish:
-    if: github.event.created
+    if: github.event.created || github.event_name == 'workflow_dispatch'
     name: 发布到 ${{ matrix.browser }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     strategy:
       fail-fast: false
       matrix:
@@ -31,8 +40,12 @@ jobs:
       run:
         working-directory: extension
     steps:
+      - name: 仅允许三段数字的正式版本标签
+        working-directory: .
+        run: '[[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -56,7 +69,7 @@ jobs:
 
           package = json.loads(Path("package.json").read_text())
           version = package["version"]
-          if os.environ["GITHUB_REF_NAME"] != f"v{version}":
+          if os.environ["RELEASE_TAG"] != f"v{version}":
               raise SystemExit(f"标签与项目版本不符，预期为 v{version}")
           path = f".output/{package['name']}-{version}-{os.environ['BROWSER']}.zip"
           with zipfile.ZipFile(path) as archive:
